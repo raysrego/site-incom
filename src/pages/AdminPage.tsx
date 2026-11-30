@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Activity, CalendarDays, Check, ChevronRight, Clock3, FilePenLine, LogOut, Plus, Save, Settings2, ShieldCheck, Stethoscope, UserRound, Users, Video, X } from 'lucide-react';
+import { Activity, CalendarDays, Check, ChevronRight, Clock3, Copy, FilePenLine, Link2, Loader2, LogOut, Plus, Save, Settings2, ShieldCheck, Stethoscope, UserRound, Users, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import type { Appointment, AppointmentStatus, Availability, BlogPost, Doctor, SiteContent } from '../lib/database.types';
@@ -10,6 +10,13 @@ interface AppointmentView extends Appointment {
 }
 
 type AdminTab = 'overview' | 'appointments' | 'doctors' | 'schedule' | 'content';
+
+interface TelemedicineLinkState {
+  appointmentId: string;
+  patientName: string;
+  link: string;
+  emailOk: boolean;
+}
 
 const weekDays = [
   { value: 1, label: 'Segunda' },
@@ -50,6 +57,8 @@ const AdminPage = () => {
   const [showDoctorForm, setShowDoctorForm] = useState(false);
   const [doctorForm, setDoctorForm] = useState({ name: '', crm: '', specialty: '', email: '', password: '', photoFile: null as File | null });
   const [scheduleForm, setScheduleForm] = useState({ doctorId: '', weekday: '1', startTime: '08:00', endTime: '12:00', duration: '30', type: 'inperson' as 'inperson' | 'online' });
+  const [telemedicineLink, setTelemedicineLink] = useState<TelemedicineLinkState | null>(null);
+  const [linkLoadingId, setLinkLoadingId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!user || !profile) return;
@@ -104,6 +113,33 @@ const AdminPage = () => {
       setNotice('Agendamento atualizado.');
       await loadData();
     }
+  };
+
+  const handleGenerateLink = async (appointment: AppointmentView) => {
+    setLinkLoadingId(appointment.id);
+    setError(null);
+    setNotice(null);
+    const { data, error: fnError } = await supabase.functions.invoke('send-telemedicine-link', {
+      body: { appointmentId: appointment.id },
+    });
+    setLinkLoadingId(null);
+    if (fnError || !data?.magicLink) {
+      console.error('generate telemedicine link failed', fnError);
+      setError('Não foi possível gerar o link de teleconsulta. Tente novamente.');
+      return;
+    }
+    setTelemedicineLink({
+      appointmentId: appointment.id,
+      patientName: appointment.patient_name,
+      link: data.magicLink as string,
+      emailOk: Boolean(data.emailOk),
+    });
+    if (!data.emailOk) {
+      setError('O link foi gerado, mas o e-mail não pôde ser enviado. Copie o link e envie manualmente ao paciente.');
+    } else {
+      setNotice('Link gerado e enviado por e-mail. Você também pode copiá-lo abaixo.');
+    }
+    await loadData();
   };
 
   const handleCreateDoctor = async (event: FormEvent<HTMLFormElement>) => {
@@ -274,7 +310,16 @@ const AdminPage = () => {
           {!isAdmin && <div className="mb-6 rounded-2xl border border-[#b9e5d7] bg-[#effaf6] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><p className="font-semibold text-[#102b3d]">Primeiro acesso da clínica?</p><p className="text-sm text-slate-600 mt-1">Se você é responsável pela operação e ainda não existe administrador, ative esse perfil agora.</p></div><button onClick={handleClaimInitialAdmin} className="btn btn-primary whitespace-nowrap">Ativar administrador</button></div>}
 
           {activeTab === 'overview' && <Overview appointments={upcomingAppointments} doctors={doctors} pendingCount={pendingCount} onlineCount={onlineCount} isAdmin={isAdmin} onOpenAppointments={() => setActiveTab('appointments')} />}
-          {activeTab === 'appointments' && <Appointments appointments={appointments} isAdmin={isAdmin} onStatus={handleStatus} onOpenVideo={(id) => navigate(`/admin/teleconsulta/${id}`)} />}
+          {activeTab === 'appointments' && (
+            <Appointments
+              appointments={appointments}
+              isAdmin={isAdmin}
+              onStatus={handleStatus}
+              onOpenVideo={(id) => navigate(`/admin/teleconsulta/${id}`)}
+              onGenerateLink={handleGenerateLink}
+              linkLoadingId={linkLoadingId}
+            />
+          )}
           {activeTab === 'doctors' && isAdmin && <Doctors doctors={doctors} onAdd={() => setShowDoctorForm(true)} />}
           {activeTab === 'schedule' && isAdmin && <Schedule doctors={doctors} availability={availability} form={scheduleForm} onChange={setScheduleForm} onSubmit={handleCreateSchedule} onDelete={handleDeleteSchedule} />}
           {activeTab === 'content' && isAdmin && <ContentManager content={content} posts={posts} selectedContent={selectedContent} selectedPost={selectedPost} onSelectContent={setSelectedContent} onSelectPost={setSelectedPost} onNewPost={() => setSelectedPost({ id: '', slug: `novo-artigo-${Date.now()}`, title: '', excerpt: '', content: '', author_name: profile.full_name || 'Equipe Incom', cover_image: null, tags: [], published: false, published_at: null, updated_by: user.id, created_at: '', updated_at: '' })} onSaveContent={handleSaveContent} onSavePost={handleSavePost} />}
@@ -282,6 +327,12 @@ const AdminPage = () => {
       </main>
 
       {showDoctorForm && <DoctorForm form={doctorForm} onChange={setDoctorForm} onSubmit={handleCreateDoctor} onClose={() => setShowDoctorForm(false)} />}
+      {telemedicineLink && (
+        <TelemedicineLinkModal
+          data={telemedicineLink}
+          onClose={() => setTelemedicineLink(null)}
+        />
+      )}
     </div>
   );
 };
@@ -292,7 +343,92 @@ function Overview({ appointments, doctors, pendingCount, onlineCount, isAdmin, o
 
 function Metric({ label, value, icon: Icon, accent = 'green' }: { label: string; value: number; icon: typeof Activity; accent?: 'green' | 'amber' | 'blue' }) { const color = { green: 'bg-emerald-50 text-emerald-700', amber: 'bg-amber-50 text-amber-700', blue: 'bg-sky-50 text-sky-700' }[accent]; return <div className="bg-white border border-slate-200 rounded-2xl p-5"><div className={`h-10 w-10 rounded-xl flex items-center justify-center ${color}`}><Icon size={18} /></div><p className="mt-5 text-3xl font-semibold">{value}</p><p className="mt-1 text-sm text-slate-500">{label}</p></div>; }
 
-function Appointments({ appointments, isAdmin, onStatus, onOpenVideo }: { appointments: AppointmentView[]; isAdmin: boolean; onStatus: (id: string, status: AppointmentStatus) => void; onOpenVideo: (id: string) => void }) { return <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden"><div className="p-6 border-b border-slate-100"><h2 className="text-lg font-semibold">Agendamentos recebidos</h2><p className="text-sm text-slate-500 mt-1">{isAdmin ? 'Todos os pedidos feitos pelos pacientes.' : 'Somente os atendimentos vinculados ao seu perfil.'}</p></div><div className="overflow-x-auto"><table className="w-full text-left"><thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500"><tr><th className="px-6 py-4">Paciente</th><th className="px-6 py-4">Data</th><th className="px-6 py-4">Médico</th><th className="px-6 py-4">Modalidade</th><th className="px-6 py-4">Status</th><th className="px-6 py-4"></th></tr></thead><tbody className="divide-y divide-slate-100">{appointments.map((appointment) => <tr key={appointment.id} className="hover:bg-slate-50/70"><td className="px-6 py-4"><p className="font-semibold text-sm">{appointment.patient_name}</p><p className="text-xs text-slate-500 mt-1">{appointment.patient_phone}</p></td><td className="px-6 py-4 text-sm"><p>{formatDate(appointment.appointment_date)}</p><p className="text-xs text-slate-500 mt-1">{formatTime(appointment.start_time)} – {formatTime(appointment.end_time)}</p></td><td className="px-6 py-4 text-sm">{appointment.doctors?.name ?? '—'}<p className="text-xs text-slate-500 mt-1">{appointment.doctors?.specialty}</p></td><td className="px-6 py-4 text-sm">{appointment.appointment_type === 'online' ? <span className="inline-flex items-center gap-1.5 text-sky-700"><Video size={14} /> Online</span> : 'Presencial'}</td><td className="px-6 py-4"><StatusPill status={appointment.status} /></td><td className="px-6 py-4"><div className="flex items-center justify-end gap-2">{isAdmin && appointment.status === 'pending' && <><button onClick={() => onStatus(appointment.id, 'confirmed')} className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Confirmar"><Check size={16} /></button><button onClick={() => onStatus(appointment.id, 'cancelled')} className="p-2 rounded-lg bg-red-50 text-red-700 hover:bg-red-100" title="Cancelar"><X size={16} /></button></>}{appointment.appointment_type === 'online' && appointment.status !== 'cancelled' && <button onClick={() => onOpenVideo(appointment.id)} className="p-2 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100" title="Abrir teleconsulta"><Video size={16} /></button>}</div></td></tr>)}</tbody></table>{appointments.length === 0 && <EmptyState text="Ainda não há agendamentos recebidos." />}</div></section>; }
+function Appointments({
+  appointments,
+  isAdmin,
+  onStatus,
+  onOpenVideo,
+  onGenerateLink,
+  linkLoadingId,
+}: {
+  appointments: AppointmentView[];
+  isAdmin: boolean;
+  onStatus: (id: string, status: AppointmentStatus) => void;
+  onOpenVideo: (id: string) => void;
+  onGenerateLink: (appointment: AppointmentView) => void;
+  linkLoadingId: string | null;
+}) {
+  return (
+    <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+      <div className="p-6 border-b border-slate-100">
+        <h2 className="text-lg font-semibold">Agendamentos recebidos</h2>
+        <p className="text-sm text-slate-500 mt-1">{isAdmin ? 'Todos os pedidos feitos pelos pacientes.' : 'Somente os atendimentos vinculados ao seu perfil.'}</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+            <tr>
+              <th className="px-6 py-4">Paciente</th>
+              <th className="px-6 py-4">Data</th>
+              <th className="px-6 py-4">Médico</th>
+              <th className="px-6 py-4">Modalidade</th>
+              <th className="px-6 py-4">Status</th>
+              <th className="px-6 py-4"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {appointments.map((appointment) => (
+              <tr key={appointment.id} className="hover:bg-slate-50/70">
+                <td className="px-6 py-4">
+                  <p className="font-semibold text-sm">{appointment.patient_name}</p>
+                  <p className="text-xs text-slate-500 mt-1">{appointment.patient_phone}</p>
+                </td>
+                <td className="px-6 py-4 text-sm">
+                  <p>{formatDate(appointment.appointment_date)}</p>
+                  <p className="text-xs text-slate-500 mt-1">{formatTime(appointment.start_time)} – {formatTime(appointment.end_time)}</p>
+                </td>
+                <td className="px-6 py-4 text-sm">
+                  {appointment.doctors?.name ?? '—'}
+                  <p className="text-xs text-slate-500 mt-1">{appointment.doctors?.specialty}</p>
+                </td>
+                <td className="px-6 py-4 text-sm">
+                  {appointment.appointment_type === 'online' ? (
+                    <span className="inline-flex items-center gap-1.5 text-sky-700"><Video size={14} /> Online</span>
+                  ) : 'Presencial'}
+                </td>
+                <td className="px-6 py-4"><StatusPill status={appointment.status} /></td>
+                <td className="px-6 py-4">
+                  <div className="flex items-center justify-end gap-2">
+                    {isAdmin && appointment.status === 'pending' && (
+                      <>
+                        <button onClick={() => onStatus(appointment.id, 'confirmed')} className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Confirmar"><Check size={16} /></button>
+                        <button onClick={() => onStatus(appointment.id, 'cancelled')} className="p-2 rounded-lg bg-red-50 text-red-700 hover:bg-red-100" title="Cancelar"><X size={16} /></button>
+                      </>
+                    )}
+                    {appointment.appointment_type === 'online' && appointment.status !== 'cancelled' && (
+                      <>
+                        <button
+                          onClick={() => onGenerateLink(appointment)}
+                          disabled={linkLoadingId === appointment.id}
+                          className="p-2 rounded-lg bg-[#e9f4f0] text-[#087b63] hover:bg-[#d7ece4] disabled:opacity-50"
+                          title="Gerar link de teleconsulta"
+                        >
+                          {linkLoadingId === appointment.id ? <Loader2 size={16} className="animate-spin" /> : <Link2 size={16} />}
+                        </button>
+                        <button onClick={() => onOpenVideo(appointment.id)} className="p-2 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100" title="Abrir teleconsulta"><Video size={16} /></button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {appointments.length === 0 && <EmptyState text="Ainda não há agendamentos recebidos." />}
+      </div>
+    </section>
+  );
+}
 
 function StatusPill({ status }: { status: AppointmentStatus }) { const styles: Record<AppointmentStatus, string> = { pending: 'bg-amber-50 text-amber-700', confirmed: 'bg-emerald-50 text-emerald-700', cancelled: 'bg-red-50 text-red-700', completed: 'bg-sky-50 text-sky-700', no_show: 'bg-slate-100 text-slate-600' }; return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${styles[status]}`}>{statusLabels[status]}</span>; }
 function AppointmentRow({ appointment }: { appointment: AppointmentView }) { return <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-100 p-4"><div className="flex items-center gap-3 min-w-0"><div className="h-10 w-10 rounded-xl bg-[#e9f4f0] text-[#087b63] flex items-center justify-center shrink-0"><UserRound size={17} /></div><div className="min-w-0"><p className="font-semibold text-sm truncate">{appointment.patient_name}</p><p className="text-xs text-slate-500 mt-1 truncate">{appointment.doctors?.name} · {appointment.appointment_type === 'online' ? 'Online' : 'Presencial'}</p></div></div><div className="text-right shrink-0"><p className="text-sm font-semibold">{formatDate(appointment.appointment_date)}</p><p className="text-xs text-slate-500 mt-1">{formatTime(appointment.start_time)}</p></div></div>; }
@@ -306,5 +442,67 @@ function ContentManager({ content, posts, selectedContent, selectedPost, onSelec
 function EditorHeading({ title, subtitle }: { title: string; subtitle: string }) { return <div className="mb-7"><h2 className="text-xl font-semibold">{title}</h2><p className="text-sm text-slate-500 mt-1">{subtitle}</p></div>; }
 
 function DoctorForm({ form, onChange, onSubmit, onClose }: { form: { name: string; crm: string; specialty: string; email: string; password: string; photoFile: File | null }; onChange: (value: typeof form) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; onClose: () => void }) { const [photoPreview, setPhotoPreview] = useState<string | null>(null); useEffect(() => { if (!form.photoFile) { setPhotoPreview(null); return; } const url = URL.createObjectURL(form.photoFile); setPhotoPreview(url); return () => URL.revokeObjectURL(url); }, [form.photoFile]); return <div className="fixed inset-0 z-50 bg-[#061724]/60 p-4 flex items-center justify-center"><div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 sm:p-8"><div className="flex items-start justify-between mb-7"><div><p className="text-sm font-semibold text-[#087b63] uppercase tracking-wider">Equipe médica</p><h2 className="text-2xl font-semibold mt-2">Cadastrar médico</h2><p className="text-sm text-slate-500 mt-2">O acesso criado aqui poderá entrar apenas na própria agenda.</p></div><button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700"><X size={20} /></button></div><form onSubmit={onSubmit} className="grid sm:grid-cols-2 gap-4"><label><span className="form-label">Nome completo</span><input className="input-field" value={form.name} onChange={(event) => onChange({ ...form, name: event.target.value })} required /></label><label><span className="form-label">CRM</span><input className="input-field" placeholder="CRM/UF" value={form.crm} onChange={(event) => onChange({ ...form, crm: event.target.value })} required /></label><label><span className="form-label">Especialidade</span><input className="input-field" value={form.specialty} onChange={(event) => onChange({ ...form, specialty: event.target.value })} required /></label><label><span className="form-label">Foto do médico</span><span className="flex items-center gap-3"><span className="h-12 w-12 rounded-xl overflow-hidden bg-[#e9f4f0] shrink-0">{photoPreview ? <img src={photoPreview} alt="Pré-visualização" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[#087b63]"><Stethoscope size={20} /></div>}</span><input type="file" accept="image/png,image/jpeg,image/webp" className="input-field py-2 file:mr-3 file:rounded-lg file:border-0 file:bg-[#e9f4f0] file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-[#087b63]" onChange={(event) => { const file = event.target.files?.[0] ?? null; onChange({ ...form, photoFile: file }); }} /></span><span className="block text-xs text-slate-400 mt-1">JPG, PNG ou WebP até 5 MB.</span></label><label><span className="form-label">E-mail de acesso</span><input className="input-field" type="email" value={form.email} onChange={(event) => onChange({ ...form, email: event.target.value })} required /></label><label><span className="form-label">Senha provisória</span><input className="input-field" type="password" minLength={6} value={form.password} onChange={(event) => onChange({ ...form, password: event.target.value })} required /></label><div className="sm:col-span-2 mt-4 flex justify-end gap-3"><button type="button" onClick={onClose} className="btn btn-outline">Cancelar</button><button className="btn btn-primary flex items-center gap-2"><UserRound size={17} /> Criar acesso</button></div></form></div></div>; }
+
+function TelemedicineLinkModal({ data, onClose }: { data: TelemedicineLinkState; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(data.link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // fallback silencioso — usuário pode selecionar manualmente
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-[#061724]/60 p-4 flex items-center justify-center">
+      <div className="bg-white rounded-2xl w-full max-w-xl p-6 sm:p-8">
+        <div className="flex items-start justify-between mb-6">
+          <div>
+            <p className="text-sm font-semibold text-[#087b63] uppercase tracking-wider">Teleconsulta</p>
+            <h2 className="text-2xl font-semibold mt-2">Link de acesso</h2>
+            <p className="text-sm text-slate-500 mt-2">
+              Paciente: <strong>{data.patientName}</strong>
+            </p>
+          </div>
+          <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700"><X size={20} /></button>
+        </div>
+
+        {!data.emailOk && (
+          <div className="mb-5 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            O e-mail não pôde ser enviado automaticamente. Copie o link abaixo e envie manualmente ao paciente.
+          </div>
+        )}
+
+        <label className="block">
+          <span className="form-label">Link pessoal (expira em 1 hora)</span>
+          <div className="flex gap-2">
+            <input
+              className="input-field font-mono text-xs"
+              readOnly
+              value={data.link}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <button
+              onClick={handleCopy}
+              className="btn btn-primary flex items-center gap-2 whitespace-nowrap"
+            >
+              <Copy size={16} /> {copied ? 'Copiado' : 'Copiar'}
+            </button>
+          </div>
+        </label>
+
+        <p className="mt-4 text-xs text-slate-500 leading-5">
+          Envie por WhatsApp, SMS ou e-mail. O link é de uso pessoal e autentica o paciente automaticamente.
+          Se expirar, gere um novo link por aqui.
+        </p>
+
+        <div className="mt-6 flex justify-end">
+          <button onClick={onClose} className="btn btn-outline">Fechar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default AdminPage;
