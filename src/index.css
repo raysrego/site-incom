@@ -17,8 +17,9 @@ body {
   @apply px-4 mx-auto max-w-7xl;
 }
 
+/* Default neutro — não colide com fundos navy */
 h1, h2, h3, h4, h5, h6 {
-  @apply font-semibold text-primary-900;
+  @apply font-semibold text-gray-900;
   line-height: 1.2;
 }
 
@@ -39,7 +40,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .section-title {
-  @apply text-3xl md:text-4xl font-bold text-primary-900 mb-8 relative;
+  @apply text-3xl md:text-4xl font-bold text-gray-900 mb-8 relative;
 }
 
 .section-title::after {
@@ -48,19 +49,30 @@ h1, h2, h3, h4, h5, h6 {
   bottom: -10px;
 }
 
+/* Variante para títulos sobre fundo navy */
+.on-navy .section-title,
+.section-title.on-navy {
+  @apply text-white;
+}
+
+.on-navy .section-title::after,
+.section-title.on-navy::after {
+  @apply bg-secondary-400;
+}
+
 @layer components {
   .card {
     @apply bg-white rounded-lg shadow-md overflow-hidden transition-all duration-300 hover:shadow-lg;
   }
-  
+
   .input-field {
     @apply w-full px-4 py-3 border border-gray-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-secondary-500 focus:border-transparent transition-shadow;
   }
-  
+
   .form-group {
     @apply mb-4;
   }
-  
+
   .form-label {
     @apply block mb-2 text-sm font-medium text-gray-700;
   }
