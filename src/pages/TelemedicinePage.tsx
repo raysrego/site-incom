@@ -7,7 +7,8 @@ import { useWebRTC } from '../hooks/useWebRTC';
 import type { Appointment } from '../lib/database.types';
 
 interface AppointmentRoom extends Appointment {
-  doctors: { name: string; specialty: string } | null;
+  // Adicionamos o email opcional para fazer a checagem do médico
+  doctors: { name: string; specialty: string; email?: string | null } | null;
 }
 
 const TelemedicinePage = () => {
@@ -26,9 +27,14 @@ const TelemedicinePage = () => {
   const [started, setStarted] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
 
-  // Define se o usuário atual é o médico (host) ou o paciente (guest)
-  // O appointment.doctor_id precisa estar vindo corretamente da RPC.
-  const isHost = appointment?.doctor_id && user?.id ? appointment.doctor_id === user.id : false;
+  // A MÁGICA ACONTECE AQUI: 
+  // Comparamos o e-mail do usuário logado com o e-mail do médico.
+  // Se for igual, ele é o host. Se for diferente (paciente genérico), é guest.
+  const isHost = 
+    appointment?.doctors?.email && user?.email 
+      ? appointment.doctors.email === user.email 
+      : false;
+      
   const role: 'host' | 'guest' = isHost ? 'host' : 'guest';
 
   const rtc = useWebRTC({ roomId: appointment?.meeting_room_id ?? null, role });
@@ -40,7 +46,7 @@ const TelemedicinePage = () => {
   useEffect(() => {
     if (!id || !user) return;
     
-    // Chama a RPC que criamos para evitar o bloqueio do RLS
+    // Chama a RPC para buscar os dados sem bloquear no RLS
     supabase
       .rpc('get_telemedicine_appointment', { p_appointment_id: id })
       .maybeSingle()
@@ -51,7 +57,7 @@ const TelemedicinePage = () => {
           return;
         }
         
-        // Adapta o retorno da RPC para o formato da interface AppointmentRoom
+        // Adapta o retorno da RPC
         const adaptedData: AppointmentRoom = {
           id: data.id,
           patient_name: data.patient_name,
@@ -62,10 +68,11 @@ const TelemedicinePage = () => {
           end_time: data.end_time,
           appointment_type: data.appointment_type,
           meeting_room_id: data.meeting_room_id,
-          doctor_id: data.doctor_id, // Puxando o ID do médico para o host funcionar
+          doctor_id: data.doctor_id,
           doctors: data.doctor_name ? {
             name: data.doctor_name,
-            specialty: data.doctor_specialty
+            specialty: data.doctor_specialty,
+            email: data.doctor_email // Puxando o e-mail da RPC
           } : null,
           status: 'confirmed', 
           created_at: '',
@@ -130,7 +137,8 @@ const TelemedicinePage = () => {
 
   const handleLeave = () => {
     rtc.stop();
-    navigate('/');
+    // Se for médico, volta pro admin. Se for paciente, volta pra home.
+    navigate(isHost ? '/admin' : '/');
   };
 
   if (authLoading || !appointment) {
@@ -141,8 +149,8 @@ const TelemedicinePage = () => {
     <main className="min-h-screen bg-[#061724] text-white p-4 sm:p-6">
       <div className="max-w-7xl mx-auto">
         <header className="flex items-center justify-between gap-4 mb-8">
-          <Link to="/" className="inline-flex items-center gap-2 text-white/65 hover:text-white text-sm">
-            <ArrowLeft size={17} /> Voltar ao site
+          <Link to={isHost ? "/admin" : "/"} className="inline-flex items-center gap-2 text-white/65 hover:text-white text-sm">
+            <ArrowLeft size={17} /> Voltar
           </Link>
           <div className="inline-flex items-center gap-2 text-xs text-white/60">
             <ShieldCheck size={16} className="text-[#66c4a6]" /> Sala protegida da Incom
@@ -157,7 +165,7 @@ const TelemedicinePage = () => {
               {appointment.doctors?.name} · {appointment.doctors?.specialty}
             </p>
             <p className="text-xs text-white/40 mt-1">
-              Conexão: {rtc.connectionState} · Você é: {role === 'host' ? 'Médico' : 'Paciente'}
+              Conexão: {rtc.connectionState} · Você é: {role === 'host' ? 'Médico (Host)' : 'Paciente (Guest)'}
             </p>
           </div>
           <div className="flex items-center gap-3">
