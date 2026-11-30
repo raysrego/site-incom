@@ -31,7 +31,7 @@ const DoctorsPage = () => {
   return (
     <div className="min-h-screen bg-gray-50 pt-24 pb-16">
       <div className="container">
-        <h1 className="text-3xl md:text-4xl font-bold mb-4 text-center">
+        <h1 className="text-3xl md:text-4xl font-bold mb-4 text-center text-gray-900">
           Nossa Equipe Médica
         </h1>
         <p className="text-center text-gray-600 max-w-3xl mx-auto mb-12">
@@ -51,7 +51,7 @@ const DoctorsPage = () => {
                 id={doctor.id}
                 className="card overflow-hidden group"
               >
-                <div className="h-64 overflow-hidden bg-[#e9f4f0]">
+                <div className="h-64 overflow-hidden bg-secondary-50">
                   {image ? (
                     <img
                       src={image}
@@ -59,13 +59,15 @@ const DoctorsPage = () => {
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[#087b63]">
+                    <div className="w-full h-full flex items-center justify-center text-secondary-700">
                       <Stethoscope size={44} />
                     </div>
                   )}
                 </div>
                 <div className="p-6">
-                  <h3 className="text-xl font-semibold mb-1">{doctor.name}</h3>
+                  <h3 className="text-xl font-semibold mb-1 text-gray-900">
+                    {doctor.name}
+                  </h3>
                   <p className="text-secondary-600 mb-2">{doctor.specialty}</p>
                   {"crm" in doctor && (
                     <p className="text-xs text-slate-500 mb-4">{doctor.crm}</p>
@@ -76,7 +78,9 @@ const DoctorsPage = () => {
                   </p>
                   {education.length > 0 && (
                     <div className="mb-4">
-                      <h4 className="font-semibold text-sm mb-2">Formação</h4>
+                      <h4 className="font-semibold text-sm mb-2 text-gray-900">
+                        Formação
+                      </h4>
                       <ul className="text-sm text-gray-600 space-y-1">
                         {education.map((item) => (
                           <li key={item} className="flex items-start">
@@ -110,7 +114,9 @@ const DoctorsPage = () => {
         </div>
 
         <div className="bg-white p-8 rounded-2xl border border-slate-200">
-          <h2 className="text-2xl font-semibold mb-6">Sobre nossa equipe</h2>
+          <h2 className="text-2xl font-semibold mb-6 text-gray-900">
+            Sobre nossa equipe
+          </h2>
           <p className="text-gray-600 mb-4">
             A Incom conta com uma equipe médica qualificada e especializada em
             diversas áreas da ortopedia e medicina da dor.
