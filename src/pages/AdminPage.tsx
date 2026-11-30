@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Activity, CalendarDays, Check, ChevronRight, Clock3, Copy, FilePenLine, Link2, Loader2, LogOut, Plus, Save, Settings2, ShieldCheck, Stethoscope, UserRound, Users, Video, X } from 'lucide-react';
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import type { Appointment, AppointmentStatus, Availability, BlogPost, Doctor, SiteContent } from '../lib/database.types';
@@ -119,21 +120,51 @@ const AdminPage = () => {
     setLinkLoadingId(appointment.id);
     setError(null);
     setNotice(null);
+
+    // LOG DE SEGURANÇA: Garante que o ID está chegando aqui
+    console.log('Gerando link para o agendamento ID:', appointment.id);
+
+    if (!appointment.id) {
+      setError('Erro interno: O ID do agendamento está vazio.');
+      setLinkLoadingId(null);
+      return;
+    }
+
     const { data, error: fnError } = await supabase.functions.invoke('send-telemedicine-link', {
       body: { appointmentId: appointment.id },
     });
+
     setLinkLoadingId(null);
-    if (fnError || !data?.magicLink) {
-      console.error('generate telemedicine link failed', fnError);
-      setError('Não foi possível gerar o link de teleconsulta. Tente novamente.');
+
+    if (fnError) {
+      // Extrai a mensagem real da função para facilitar o debug
+      if (fnError instanceof FunctionsHttpError) {
+        try {
+          const errorBody = await fnError.context.json();
+          console.error('Erro retornado pela função:', errorBody);
+          setError(`Falha na função: ${errorBody.error || errorBody.message || 'Erro desconhecido'}`);
+        } catch {
+          setError('Falha ao processar o erro da função.');
+        }
+      } else {
+        console.error('generate telemedicine link failed', fnError);
+        setError('Não foi possível gerar o link de teleconsulta. Tente novamente.');
+      }
       return;
     }
+
+    if (!data?.magicLink) {
+      setError('A função respondeu, mas não retornou um link válido.');
+      return;
+    }
+
     setTelemedicineLink({
       appointmentId: appointment.id,
       patientName: appointment.patient_name,
       link: data.magicLink as string,
       emailOk: Boolean(data.emailOk),
     });
+    
     if (!data.emailOk) {
       setError('O link foi gerado, mas o e-mail não pôde ser enviado. Copie o link e envie manualmente ao paciente.');
     } else {
