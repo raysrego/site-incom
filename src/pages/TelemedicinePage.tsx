@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Camera, CameraOff, Copy, Mic, MicOff, PhoneOff, ShieldCheck, UserRound, Video } from 'lucide-react';
+import { ArrowLeft, Camera, CameraOff, Copy, Loader2, Mic, MicOff, PhoneOff, ShieldCheck, UserRound, Video } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase'; // <-- IMPORT ADICIONADO AQUI
+import { supabase } from '../lib/supabase';
 import { useWebRTC } from '../hooks/useWebRTC';
 import type { Appointment } from '../lib/database.types';
 
@@ -24,9 +24,12 @@ const TelemedicinePage = () => {
   const [error, setError] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
   const [started, setStarted] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
 
-  // Define o papel: se o usuário logado for médico/admin → host; senão guest.
-  const role: 'host' | 'guest' = appointment?.doctor_id === user?.id ? 'host' : 'guest';
+  // Define se o usuário atual é o médico (host) ou o paciente (guest)
+  // O appointment.doctor_id precisa estar vindo corretamente da RPC.
+  const isHost = appointment?.doctor_id && user?.id ? appointment.doctor_id === user.id : false;
+  const role: 'host' | 'guest' = isHost ? 'host' : 'guest';
 
   const rtc = useWebRTC({ roomId: appointment?.meeting_room_id ?? null, role });
 
@@ -37,7 +40,7 @@ const TelemedicinePage = () => {
   useEffect(() => {
     if (!id || !user) return;
     
-    // Chama a função RPC para driblar o RLS do paciente
+    // Chama a RPC que criamos para evitar o bloqueio do RLS
     supabase
       .rpc('get_telemedicine_appointment', { p_appointment_id: id })
       .maybeSingle()
@@ -48,7 +51,7 @@ const TelemedicinePage = () => {
           return;
         }
         
-        // Adapta o retorno "achatado" da RPC para o formato esperado pela tela
+        // Adapta o retorno da RPC para o formato da interface AppointmentRoom
         const adaptedData: AppointmentRoom = {
           id: data.id,
           patient_name: data.patient_name,
@@ -59,14 +62,13 @@ const TelemedicinePage = () => {
           end_time: data.end_time,
           appointment_type: data.appointment_type,
           meeting_room_id: data.meeting_room_id,
+          doctor_id: data.doctor_id, // Puxando o ID do médico para o host funcionar
           doctors: data.doctor_name ? {
             name: data.doctor_name,
             specialty: data.doctor_specialty
           } : null,
-          // Fallbacks para campos que a RPC não trouxe mas a interface exige
           status: 'confirmed', 
           created_at: '',
-          doctor_id: '', 
           patient_birth_date: '',
           patient_email: '',
           patient_notes: null,
@@ -76,7 +78,7 @@ const TelemedicinePage = () => {
       });
   }, [id, user]);
 
-  // Anexa streams aos vídeos
+  // Anexa as mídias locais e remotas aos elementos de vídeo
   useEffect(() => {
     if (localVideoRef.current && rtc.localStream) {
       localVideoRef.current.srcObject = rtc.localStream;
@@ -90,6 +92,8 @@ const TelemedicinePage = () => {
   }, [rtc.remoteStream]);
 
   const handleStart = async () => {
+    if (isStarting || started) return;
+    setIsStarting(true);
     try {
       await rtc.start();
       setCameraOn(true);
@@ -98,6 +102,8 @@ const TelemedicinePage = () => {
     } catch (e) {
       console.error('start rtc failed', e);
       setError('A câmera e o microfone precisam ser liberados no navegador para iniciar a consulta.');
+    } finally {
+      setIsStarting(false);
     }
   };
 
@@ -124,11 +130,12 @@ const TelemedicinePage = () => {
 
   const handleLeave = () => {
     rtc.stop();
-    navigate('/admin');
+    navigate('/');
   };
 
-  if (authLoading || !appointment)
+  if (authLoading || !appointment) {
     return <div className="min-h-screen bg-[#061724] flex items-center justify-center text-white/60">Abrindo sala segura...</div>;
+  }
 
   return (
     <main className="min-h-screen bg-[#061724] text-white p-4 sm:p-6">
@@ -150,7 +157,7 @@ const TelemedicinePage = () => {
               {appointment.doctors?.name} · {appointment.doctors?.specialty}
             </p>
             <p className="text-xs text-white/40 mt-1">
-              Conexão: {rtc.connectionState}
+              Conexão: {rtc.connectionState} · Você é: {role === 'host' ? 'Médico' : 'Paciente'}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -168,7 +175,7 @@ const TelemedicinePage = () => {
 
         <div className="grid lg:grid-cols-[1fr_320px] gap-5">
           <section className="relative aspect-video rounded-2xl overflow-hidden bg-[#102b3d] border border-white/10">
-            {/* Vídeo remoto (o outro lado) */}
+            {/* Vídeo remoto */}
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -176,7 +183,7 @@ const TelemedicinePage = () => {
               className={`h-full w-full object-cover ${rtc.remoteStream ? 'block' : 'hidden'}`}
             />
 
-            {/* Placeholder quando não há vídeo remoto */}
+            {/* Placeholder */}
             {!rtc.remoteStream && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                 <div className="h-20 w-20 rounded-full bg-white/10 flex items-center justify-center">
@@ -184,13 +191,13 @@ const TelemedicinePage = () => {
                 </div>
                 <p className="mt-5 font-semibold">Aguardando o outro participante</p>
                 <p className="mt-2 text-sm text-white/45">
-                  {started ? 'Conectando...' : 'Inicie a consulta para conectar.'}
+                  {started ? 'Conectando à sala...' : 'Inicie a consulta para conectar.'}
                 </p>
               </div>
             )}
 
             {/* PiP do vídeo local */}
-            <div className="absolute bottom-4 right-4 w-40 sm:w-52 aspect-video rounded-xl overflow-hidden bg-black border border-white/20">
+            <div className="absolute bottom-4 right-4 w-40 sm:w-52 aspect-video rounded-xl overflow-hidden bg-black border border-white/20 shadow-lg">
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -205,7 +212,7 @@ const TelemedicinePage = () => {
               )}
             </div>
 
-            <div className="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75">
+            <div className="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs text-white/75 backdrop-blur-sm">
               <span className={`h-2 w-2 rounded-full ${cameraOn ? 'bg-emerald-400' : 'bg-white/30'}`} /> Você
             </div>
           </section>
@@ -234,7 +241,7 @@ const TelemedicinePage = () => {
             <div className="mt-8 pt-5 border-t border-white/10">
               <p className="text-xs leading-5 text-white/45">
                 Conexão P2P WebRTC via Supabase Realtime. Em produção, considere usar um TURN server
-                (ex.: coturn) para redes restritivas, e um provedor gerenciado (Daily/Whereby) se quiser gravação.
+                (ex.: coturn) para redes restritivas.
               </p>
             </div>
           </aside>
@@ -252,13 +259,15 @@ const TelemedicinePage = () => {
           </div>
         )}
 
-        <div className="mt-5 flex justify-center gap-3">
+        <div className="mt-8 flex justify-center gap-3">
           {!started ? (
             <button
               onClick={handleStart}
-              className="h-12 px-6 rounded-full bg-[#087b63] hover:bg-[#096b57] flex items-center gap-2 font-semibold text-sm"
+              disabled={isStarting}
+              className="h-12 px-6 rounded-full bg-[#087b63] hover:bg-[#096b57] flex items-center gap-2 font-semibold text-sm disabled:opacity-70 transition-colors"
             >
-              <Video size={18} /> Iniciar consulta
+              {isStarting ? <Loader2 size={18} className="animate-spin" /> : <Video size={18} />}
+              {isStarting ? 'Conectando...' : 'Iniciar consulta'}
             </button>
           ) : (
             <>
@@ -282,7 +291,7 @@ const TelemedicinePage = () => {
               </button>
               <button
                 onClick={handleLeave}
-                className="h-12 px-5 rounded-full bg-red-500 hover:bg-red-600 flex items-center gap-2 font-semibold text-sm"
+                className="h-12 px-5 rounded-full bg-red-500 hover:bg-red-600 flex items-center gap-2 font-semibold text-sm transition-colors"
               >
                 <PhoneOff size={18} /> Encerrar
               </button>
