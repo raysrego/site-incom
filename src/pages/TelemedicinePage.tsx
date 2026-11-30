@@ -7,7 +7,6 @@ import { useWebRTC } from '../hooks/useWebRTC';
 import type { Appointment } from '../lib/database.types';
 
 interface AppointmentRoom extends Appointment {
-  // Adicionamos o email opcional para fazer a checagem do médico
   doctors: { name: string; specialty: string; email?: string | null } | null;
 }
 
@@ -27,9 +26,7 @@ const TelemedicinePage = () => {
   const [started, setStarted] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
 
-  // A MÁGICA ACONTECE AQUI: 
-  // Comparamos o e-mail do usuário logado com o e-mail do médico.
-  // Se for igual, ele é o host. Se for diferente (paciente genérico), é guest.
+  // Define o papel comparando o e-mail do usuário logado com o e-mail do médico
   const isHost = 
     appointment?.doctors?.email && user?.email 
       ? appointment.doctors.email === user.email 
@@ -46,33 +43,39 @@ const TelemedicinePage = () => {
   useEffect(() => {
     if (!id || !user) return;
     
-    // Chama a RPC para buscar os dados sem bloquear no RLS
+    // Chamada da RPC sem o maybeSingle para evitar o erro 400
     supabase
       .rpc('get_telemedicine_appointment', { p_appointment_id: id })
-      .maybeSingle()
       .then(({ data, error: queryError }) => {
-        if (queryError || !data) {
+        if (queryError) {
           console.error('telemedicine appointment load failed', queryError);
-          setError('Não foi possível abrir esta consulta. Verifique se o link está correto.');
+          setError(`Erro no banco: ${queryError.message}`);
+          return;
+        }
+
+        // A RPC retorna um array, então pegamos o primeiro item
+        const row = data && data.length > 0 ? data[0] : null;
+
+        if (!row) {
+          setError('Consulta não encontrada. O link pode estar quebrado.');
           return;
         }
         
-        // Adapta o retorno da RPC
         const adaptedData: AppointmentRoom = {
-          id: data.id,
-          patient_name: data.patient_name,
-          patient_phone: data.patient_phone,
-          patient_insurance: data.patient_insurance,
-          appointment_date: data.appointment_date,
-          start_time: data.start_time,
-          end_time: data.end_time,
-          appointment_type: data.appointment_type,
-          meeting_room_id: data.meeting_room_id,
-          doctor_id: data.doctor_id,
-          doctors: data.doctor_name ? {
-            name: data.doctor_name,
-            specialty: data.doctor_specialty,
-            email: data.doctor_email // Puxando o e-mail da RPC
+          id: row.id,
+          patient_name: row.patient_name,
+          patient_phone: row.patient_phone,
+          patient_insurance: row.patient_insurance,
+          appointment_date: row.appointment_date,
+          start_time: row.start_time,
+          end_time: row.end_time,
+          appointment_type: row.appointment_type,
+          meeting_room_id: row.meeting_room_id,
+          doctor_id: row.doctor_id,
+          doctors: row.doctor_name ? {
+            name: row.doctor_name,
+            specialty: row.doctor_specialty,
+            email: row.doctor_email 
           } : null,
           status: 'confirmed', 
           created_at: '',
@@ -137,7 +140,6 @@ const TelemedicinePage = () => {
 
   const handleLeave = () => {
     rtc.stop();
-    // Se for médico, volta pro admin. Se for paciente, volta pra home.
     navigate(isHost ? '/admin' : '/');
   };
 
