@@ -121,7 +121,6 @@ const AdminPage = () => {
     setError(null);
     setNotice(null);
 
-    // LOG DE SEGURANÇA: Garante que o ID está chegando aqui
     console.log('Gerando link para o agendamento ID:', appointment.id);
 
     if (!appointment.id) {
@@ -137,14 +136,20 @@ const AdminPage = () => {
     setLinkLoadingId(null);
 
     if (fnError) {
-      // Extrai a mensagem real da função para facilitar o debug
+      // Extrai a mensagem real da função de forma robusta
       if (fnError instanceof FunctionsHttpError) {
         try {
-          const errorBody = await fnError.context.json();
-          console.error('Erro retornado pela função:', errorBody);
-          setError(`Falha na função: ${errorBody.error || errorBody.message || 'Erro desconhecido'}`);
+          const body = await fnError.context.json();
+          console.error('Erro real da função (JSON):', body);
+          setError(`Falha na função: ${body.error || body.message || JSON.stringify(body)}`);
         } catch {
-          setError('Falha ao processar o erro da função.');
+          try {
+            const text = await fnError.context.text();
+            console.error('Erro real da função (Texto):', text);
+            setError(`Falha na função: ${text}`);
+          } catch {
+            setError('Falha desconhecida ao gerar o link.');
+          }
         }
       } else {
         console.error('generate telemedicine link failed', fnError);
