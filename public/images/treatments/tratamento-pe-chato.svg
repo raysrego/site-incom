@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 750" width="1260" height="750" role="img" aria-label="Pé chato versus arco normal">
+<title>Pé chato versus arco normal</title>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#e0f2fe"/><stop offset="1" stop-color="#7dd3fc"/>
+  </linearGradient>
+  <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#e2e8f0"/><stop offset=".5" stop-color="#94a3b8"/><stop offset="1" stop-color="#475569"/>
+  </linearGradient>
+  <radialGradient id="glow" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#ef4444" stop-opacity=".55"/><stop offset="1" stop-color="#ef4444" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="tealglow" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#14b8a6" stop-opacity=".6"/><stop offset="1" stop-color="#14b8a6" stop-opacity="0"/>
+  </radialGradient>
+  <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#0c4a6e" flood-opacity=".25"/></filter>
+</defs>
+<rect width="1260" height="750" fill="url(#bg)"/>
+<circle cx="1060" cy="110" r="230" fill="#fff" opacity=".28"/>
+<circle cx="160" cy="650" r="270" fill="#fff" opacity=".25"/>
+<circle cx="630" cy="375" r="300" fill="#fff" opacity=".35"/>
+<g filter="url(#sh)" stroke-linejoin="round" stroke-linecap="round">
+<ellipse cx="520" cy="330" rx="62" ry="95" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><ellipse cx="524" cy="590" rx="50" ry="66" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><path d="M530 400 L582 400 L574 540 L530 540Z" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><path d="M490 440 Q515 470 490 510" stroke="#14b8a6" stroke-width="8" fill="none"/><circle cx="476" cy="215" r="17" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="500" cy="195" r="15" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="526" cy="190" r="14" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="550" cy="198" r="13" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="570" cy="215" r="12" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><ellipse cx="770" cy="330" rx="62" ry="95" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><ellipse cx="774" cy="590" rx="50" ry="66" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><rect x="712" y="400" width="116" height="140" fill="#f1f5f9" stroke="none"/><path d="M712 400 L712 540 M828 400 L828 540" stroke="#64748b" stroke-width="5"/><rect x="718" y="400" width="104" height="140" fill="#fecaca" opacity=".6"/><circle cx="726" cy="215" r="17" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="750" cy="195" r="15" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="776" cy="190" r="14" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="800" cy="198" r="13" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><circle cx="820" cy="215" r="12" fill="#f1f5f9" stroke="#64748b" stroke-width="5"/><text x="520" y="705" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="middle" fill="#0c4a6e">Arco normal</text><text x="770" y="705" font-family="Arial, sans-serif" font-size="30" font-weight="700" text-anchor="middle" fill="#0c4a6e">Pé chato</text><path d="M455 150 Q645 90 835 150" stroke="#14b8a6" stroke-width="6" fill="none" stroke-dasharray="3 12"/>
+</g>
+</svg>
