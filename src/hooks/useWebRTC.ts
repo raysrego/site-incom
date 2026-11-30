@@ -16,62 +16,94 @@ export function useWebRTC({ roomId, role }: UseWebRTCOptions) {
   const [connectionState, setConnectionState] = useState<RTCPeerConnectionState>('new');
 
   const sendSignal = useCallback((payload: unknown) => {
+    console.log(`[WebRTC] Enviando sinal (${role}):`, payload);
     channelRef.current?.send({ type: 'broadcast', event: 'webrtc-signal', payload });
-  }, []);
+  }, [role]);
 
   const start = useCallback(async () => {
     if (!roomId) return;
 
-    // 1. Captura mídia local
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-    localStreamRef.current = stream;
-    setLocalStream(stream);
+    try {
+      console.log(`[WebRTC] Iniciando mídia local (${role})...`);
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localStreamRef.current = stream;
+      setLocalStream(stream);
 
-    // 2. Cria peer
-    const peer = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    });
-    peerRef.current = peer;
-    stream.getTracks().forEach((t) => peer.addTrack(t, stream));
-
-    peer.onicecandidate = (e) => {
-      if (e.candidate) sendSignal({ type: 'ice', candidate: e.candidate, from: role });
-    };
-    peer.ontrack = (e) => setRemoteStream(e.streams[0]);
-    peer.onconnectionstatechange = () => setConnectionState(peer.connectionState);
-
-    // 3. Canal Realtime
-    const channel = supabase.channel(`webrtc:${roomId}`, {
-      config: { broadcast: { self: false } },
-    });
-    channelRef.current = channel;
-
-    channel
-      .on('broadcast', { event: 'webrtc-signal' }, async ({ payload }) => {
-        if (payload.from === role) return;
-
-        if (payload.type === 'offer' && role === 'guest') {
-          await peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-          const answer = await peer.createAnswer();
-          await peer.setLocalDescription(answer);
-          sendSignal({ type: 'answer', sdp: answer, from: role });
-        } else if (payload.type === 'answer' && role === 'host') {
-          await peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-        } else if (payload.type === 'ice') {
-          await peer.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
-        } else if (payload.type === 'ready' && role === 'host') {
-          // O guest entrou — envia a oferta
-          const offer = await peer.createOffer();
-          await peer.setLocalDescription(offer);
-          sendSignal({ type: 'offer', sdp: offer, from: role });
-        }
-      })
-      .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED' && role === 'guest') {
-          // Avisa o host que o guest chegou
-          sendSignal({ type: 'ready', from: role });
-        }
+      console.log(`[WebRTC] Criando RTCPeerConnection (${role})...`);
+      const peer = new RTCPeerConnection({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+        ],
       });
+      peerRef.current = peer;
+
+      stream.getTracks().forEach((t) => peer.addTrack(t, stream));
+
+      peer.onicecandidate = (e) => {
+        if (e.candidate) {
+          sendSignal({ type: 'ice', candidate: e.candidate, from: role });
+        }
+      };
+
+      peer.ontrack = (e) => {
+        console.log(`[WebRTC] Stream remoto recebido (${role})!`);
+        setRemoteStream(e.streams[0]);
+      };
+
+      peer.onconnectionstatechange = () => {
+        console.log(`[WebRTC] Estado da conexão mudou para: ${peer.connectionState}`);
+        setConnectionState(peer.connectionState);
+      };
+
+      console.log(`[WebRTC] Conectando ao canal Realtime: webrtc:${roomId}`);
+      const channel = supabase.channel(`webrtc:${roomId}`, {
+        config: { broadcast: { self: false } },
+      });
+      channelRef.current = channel;
+
+      channel
+        .on('broadcast', { event: 'webrtc-signal' }, async ({ payload }) => {
+          console.log(`[WebRTC] Sinal recebido (${role}):`, payload);
+          if (payload.from === role) return;
+
+          try {
+            if (payload.type === 'offer' && role === 'guest') {
+              console.log(`[WebRTC] Guest recebeu offer. Criando answer...`);
+              await peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+              const answer = await peer.createAnswer();
+              await peer.setLocalDescription(answer);
+              sendSignal({ type: 'answer', sdp: answer, from: role });
+            } else if (payload.type === 'answer' && role === 'host') {
+              console.log(`[WebRTC] Host recebeu answer.`);
+              await peer.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+            } else if (payload.type === 'ice') {
+              console.log(`[WebRTC] Adicionando ICE candidate...`);
+              await peer.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch((err) => {
+                console.warn('[WebRTC] Erro ao adicionar ICE candidate (normal se vier antes da offer):', err);
+              });
+            } else if (payload.type === 'ready' && role === 'host') {
+              console.log(`[WebRTC] Guest está pronto! Criando offer...`);
+              const offer = await peer.createOffer();
+              await peer.setLocalDescription(offer);
+              sendSignal({ type: 'offer', sdp: offer, from: role });
+            }
+          } catch (err) {
+            console.error('[WebRTC] Erro processando sinal:', err);
+          }
+        })
+        .subscribe(async (status) => {
+          console.log(`[WebRTC] Canal Realtime status (${role}):`, status);
+          if (status === 'SUBSCRIBED' && role === 'guest') {
+            console.log(`[WebRTC] Guest assinou. Avisando Host (ready)...`);
+            sendSignal({ type: 'ready', from: role });
+          }
+        });
+
+    } catch (err) {
+      console.error('[WebRTC] Falha ao iniciar:', err);
+      throw err;
+    }
   }, [roomId, role, sendSignal]);
 
   const stop = useCallback(() => {
@@ -83,6 +115,7 @@ export function useWebRTC({ roomId, role }: UseWebRTCOptions) {
     setRemoteStream(null);
     if (channelRef.current) supabase.removeChannel(channelRef.current);
     channelRef.current = null;
+    setConnectionState('closed');
   }, []);
 
   useEffect(() => () => stop(), [stop]);
