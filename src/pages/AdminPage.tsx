@@ -1,7 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Activity, CalendarDays, Check, ChevronRight, Clock3, Copy, FilePenLine, Link2, Loader2, LogOut, Plus, Save, Settings2, ShieldCheck, Stethoscope, UserRound, Users, Video, X } from 'lucide-react';
-import { FunctionsHttpError } from '@supabase/supabase-js';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import type { Appointment, AppointmentStatus, Availability, BlogPost, Doctor, SiteContent } from '../lib/database.types';
@@ -15,8 +14,10 @@ type AdminTab = 'overview' | 'appointments' | 'doctors' | 'schedule' | 'content'
 interface TelemedicineLinkState {
   appointmentId: string;
   patientName: string;
+  patientPhone: string;
   link: string;
   emailOk: boolean;
+  hasEmail: boolean;
 }
 
 const weekDays = [
@@ -121,61 +122,67 @@ const AdminPage = () => {
     setError(null);
     setNotice(null);
 
-    console.log('Gerando link para o agendamento ID:', appointment.id);
-
     if (!appointment.id) {
       setError('Erro interno: O ID do agendamento está vazio.');
       setLinkLoadingId(null);
       return;
     }
 
-    const { data, error: fnError } = await supabase.functions.invoke('send-telemedicine-link', {
-      body: { appointmentId: appointment.id },
-    });
-
-    setLinkLoadingId(null);
-
-    if (fnError) {
-      // Extrai a mensagem real da função de forma robusta
-      if (fnError instanceof FunctionsHttpError) {
-        try {
-          const body = await fnError.context.json();
-          console.error('Erro real da função (JSON):', body);
-          setError(`Falha na função: ${body.error || body.message || JSON.stringify(body)}`);
-        } catch {
-          try {
-            const text = await fnError.context.text();
-            console.error('Erro real da função (Texto):', text);
-            setError(`Falha na função: ${text}`);
-          } catch {
-            setError('Falha desconhecida ao gerar o link.');
-          }
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-telemedicine-link`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${session?.access_token}`,
+            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+          body: JSON.stringify({ appointmentId: appointment.id }),
         }
-      } else {
-        console.error('generate telemedicine link failed', fnError);
-        setError('Não foi possível gerar o link de teleconsulta. Tente novamente.');
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        console.error('Erro retornado pela função:', data);
+        setError(`Falha: ${data.error || data.message || 'Erro desconhecido na função'}`);
+        setLinkLoadingId(null);
+        return;
       }
-      return;
-    }
 
-    if (!data?.magicLink) {
-      setError('A função respondeu, mas não retornou um link válido.');
-      return;
-    }
+      if (!data.magicLink) {
+        setError('A função respondeu, mas não retornou um link válido.');
+        setLinkLoadingId(null);
+        return;
+      }
 
-    setTelemedicineLink({
-      appointmentId: appointment.id,
-      patientName: appointment.patient_name,
-      link: data.magicLink as string,
-      emailOk: Boolean(data.emailOk),
-    });
-    
-    if (!data.emailOk) {
-      setError('O link foi gerado, mas o e-mail não pôde ser enviado. Copie o link e envie manualmente ao paciente.');
-    } else {
-      setNotice('Link gerado e enviado por e-mail. Você também pode copiá-lo abaixo.');
+      setTelemedicineLink({
+        appointmentId: appointment.id,
+        patientName: appointment.patient_name,
+        patientPhone: appointment.patient_phone,
+        link: data.magicLink as string,
+        emailOk: Boolean(data.emailOk),
+        hasEmail: Boolean(data.hasEmail),
+      });
+      
+      if (!data.hasEmail) {
+        setNotice('Link gerado. Como o paciente não tem e-mail, envie via WhatsApp abaixo.');
+      } else if (!data.emailOk) {
+        setError('O link foi gerado, mas o e-mail não pôde ser enviado. Copie o link ou use o WhatsApp.');
+      } else {
+        setNotice('Link gerado e enviado por e-mail. Você também pode copiá-lo abaixo.');
+      }
+      await loadData();
+
+    } catch (err: any) {
+      console.error('Falha na requisição:', err);
+      setError(`Erro de conexão: ${err.message}`);
+    } finally {
+      setLinkLoadingId(null);
     }
-    await loadData();
   };
 
   const handleCreateDoctor = async (event: FormEvent<HTMLFormElement>) => {
@@ -481,15 +488,22 @@ function DoctorForm({ form, onChange, onSubmit, onClose }: { form: { name: strin
 
 function TelemedicineLinkModal({ data, onClose }: { data: TelemedicineLinkState; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(data.link);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // fallback silencioso — usuário pode selecionar manualmente
-    }
+    } catch {}
   };
+
+  const handleWhatsApp = () => {
+    const phone = data.patientPhone.replace(/\D/g, '');
+    const fullPhone = phone.startsWith('55') ? phone : `55${phone}`;
+    const text = encodeURIComponent(`Olá, ${data.patientName.split(' ')[0]}! Aqui é da clínica Incom. Segue o link seguro para acessar sua teleconsulta: ${data.link}`);
+    window.open(`https://wa.me/${fullPhone}?text=${text}`, '_blank');
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-[#061724]/60 p-4 flex items-center justify-center">
       <div className="bg-white rounded-2xl w-full max-w-xl p-6 sm:p-8">
@@ -504,37 +518,38 @@ function TelemedicineLinkModal({ data, onClose }: { data: TelemedicineLinkState;
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700"><X size={20} /></button>
         </div>
 
-        {!data.emailOk && (
+        {!data.hasEmail && (
+          <div className="mb-5 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-sm text-sky-800">
+            Este paciente não informou e-mail no agendamento. Copie o link ou envie diretamente via WhatsApp abaixo.
+          </div>
+        )}
+        {data.hasEmail && !data.emailOk && (
           <div className="mb-5 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            O e-mail não pôde ser enviado automaticamente. Copie o link abaixo e envie manualmente ao paciente.
+            O paciente tem e-mail, mas o envio automático falhou. Copie o link ou use o WhatsApp.
           </div>
         )}
 
         <label className="block">
           <span className="form-label">Link pessoal (expira em 1 hora)</span>
           <div className="flex gap-2">
-            <input
-              className="input-field font-mono text-xs"
-              readOnly
-              value={data.link}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <button
-              onClick={handleCopy}
-              className="btn btn-primary flex items-center gap-2 whitespace-nowrap"
-            >
+            <input className="input-field font-mono text-xs" readOnly value={data.link} onFocus={(e) => e.currentTarget.select()} />
+            <button onClick={handleCopy} className="btn btn-primary flex items-center gap-2 whitespace-nowrap">
               <Copy size={16} /> {copied ? 'Copiado' : 'Copiar'}
             </button>
           </div>
         </label>
 
-        <p className="mt-4 text-xs text-slate-500 leading-5">
-          Envie por WhatsApp, SMS ou e-mail. O link é de uso pessoal e autentica o paciente automaticamente.
-          Se expirar, gere um novo link por aqui.
-        </p>
-
-        <div className="mt-6 flex justify-end">
-          <button onClick={onClose} className="btn btn-outline">Fechar</button>
+        <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row justify-between items-center gap-3">
+          <p className="text-xs text-slate-500 text-center sm:text-left">
+            Envie por WhatsApp ou SMS. O link autentica o paciente automaticamente.
+          </p>
+          <div className="flex gap-2 w-full sm:w-auto">
+            <button onClick={onClose} className="btn btn-outline flex-1 sm:flex-none">Fechar</button>
+            <button onClick={handleWhatsApp} className="btn bg-[#25D366] hover:bg-[#1ebd59] text-white flex-1 sm:flex-none flex items-center justify-center gap-2">
+              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+              Enviar WhatsApp
+            </button>
+          </div>
         </div>
       </div>
     </div>
