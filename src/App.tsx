@@ -13,6 +13,7 @@ import AppointmentPage from './pages/AppointmentPage';
 import AuthPage from './pages/AuthPage';
 import AdminPage from './pages/AdminPage';
 import TelemedicinePage from './pages/TelemedicinePage';
+import TelemedicineAuthPage from './pages/TelemedicineAuthPage'; // NOVO IMPORT
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth();
@@ -25,7 +26,21 @@ function PublicLayout() {
 }
 
 function AppRoutes() {
-  return <Routes><Route path="/acesso" element={<AuthPage />} /><Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} /><Route path="/admin/teleconsulta/:id" element={<ProtectedRoute><TelemedicinePage /></ProtectedRoute>} /><Route path="/*" element={<PublicLayout />} /></Routes>;
+  return (
+    <Routes>
+      <Route path="/acesso" element={<AuthPage />} />
+      {/* NOVA ROTA AQUI: Fica fora de tudo para o robô não ser barrado */}
+      <Route path="/auth/teleconsulta/:id" element={<TelemedicineAuthPage />} />
+      
+      <Route path="/admin" element={<ProtectedRoute><AdminPage /></ProtectedRoute>} />
+      <Route path="/admin/teleconsulta/:id" element={<ProtectedRoute><TelemedicinePage /></ProtectedRoute>} />
+      
+      {/* Importante: A rota /telemedicine/:id precisa estar aqui também, caso o paciente não esteja logado e tente acessar direto */}
+      <Route path="/telemedicine/:id" element={<TelemedicinePage />} />
+      
+      <Route path="/*" element={<PublicLayout />} />
+    </Routes>
+  );
 }
 
 function App() {
