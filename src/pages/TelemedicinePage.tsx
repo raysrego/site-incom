@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Camera, CameraOff, Copy, Mic, MicOff, PhoneOff, ShieldCheck, UserRound, Video } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
 import { useWebRTC } from '../hooks/useWebRTC';
 import type { Appointment } from '../lib/database.types';
 
@@ -26,7 +25,6 @@ const TelemedicinePage = () => {
   const [started, setStarted] = useState(false);
 
   // Define o papel: se o usuário logado for médico/admin → host; senão guest.
-  // Ajuste conforme sua regra real (ex.: appointment.doctor_id === user.id)
   const role: 'host' | 'guest' = appointment?.doctor_id === user?.id ? 'host' : 'guest';
 
   const rtc = useWebRTC({ roomId: appointment?.meeting_room_id ?? null, role });
@@ -37,18 +35,43 @@ const TelemedicinePage = () => {
 
   useEffect(() => {
     if (!id || !user) return;
+    
+    // Chama a função RPC em vez do select direto (para driblar o RLS do paciente)
     supabase
-      .from('appointments')
-      .select('*, doctors(name, specialty)')
-      .eq('id', id)
+      .rpc('get_telemedicine_appointment', { p_appointment_id: id })
       .maybeSingle()
       .then(({ data, error: queryError }) => {
         if (queryError || !data) {
           console.error('telemedicine appointment load failed', queryError);
-          setError('Não foi possível abrir esta consulta.');
-        } else {
-          setAppointment(data as unknown as AppointmentRoom);
+          setError('Não foi possível abrir esta consulta. Verifique se o link está correto.');
+          return;
         }
+        
+        // Adapta o retorno "achatado" da RPC para o formato esperado pela tela
+        const adaptedData: AppointmentRoom = {
+          id: data.id,
+          patient_name: data.patient_name,
+          patient_phone: data.patient_phone,
+          patient_insurance: data.patient_insurance,
+          appointment_date: data.appointment_date,
+          start_time: data.start_time,
+          end_time: data.end_time,
+          appointment_type: data.appointment_type,
+          meeting_room_id: data.meeting_room_id,
+          doctors: data.doctor_name ? {
+            name: data.doctor_name,
+            specialty: data.doctor_specialty
+          } : null,
+          // Fallbacks para campos que a RPC não trouxe mas a interface exige
+          status: 'confirmed', 
+          created_at: '',
+          doctor_id: '', 
+          patient_birth_date: '',
+          patient_email: '',
+          patient_notes: null,
+        } as AppointmentRoom;
+        
+        setAppointment(adaptedData);
       });
   }, [id, user]);
 
@@ -110,8 +133,8 @@ const TelemedicinePage = () => {
     <main className="min-h-screen bg-[#061724] text-white p-4 sm:p-6">
       <div className="max-w-7xl mx-auto">
         <header className="flex items-center justify-between gap-4 mb-8">
-          <Link to="/admin" className="inline-flex items-center gap-2 text-white/65 hover:text-white text-sm">
-            <ArrowLeft size={17} /> Voltar ao painel
+          <Link to="/" className="inline-flex items-center gap-2 text-white/65 hover:text-white text-sm">
+            <ArrowLeft size={17} /> Voltar ao site
           </Link>
           <div className="inline-flex items-center gap-2 text-xs text-white/60">
             <ShieldCheck size={16} className="text-[#66c4a6]" /> Sala protegida da Incom
