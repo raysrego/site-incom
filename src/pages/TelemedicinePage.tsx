@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Camera, CameraOff, Copy, Mic, MicOff, PhoneOff, ShieldCheck, UserRound, Video } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase'; // <-- IMPORT ADICIONADO AQUI
 import { useWebRTC } from '../hooks/useWebRTC';
 import type { Appointment } from '../lib/database.types';
 
@@ -36,7 +37,7 @@ const TelemedicinePage = () => {
   useEffect(() => {
     if (!id || !user) return;
     
-    // Chama a função RPC em vez do select direto (para driblar o RLS do paciente)
+    // Chama a função RPC para driblar o RLS do paciente
     supabase
       .rpc('get_telemedicine_appointment', { p_appointment_id: id })
       .maybeSingle()
