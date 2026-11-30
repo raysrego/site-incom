@@ -26,7 +26,7 @@ const TelemedicinePage = () => {
   const [started, setStarted] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
 
-  // Define o papel comparando o e-mail do usuário logado com o e-mail do médico
+  // Identifica o papel (Médico = Host, Paciente = Guest)
   const isHost = 
     appointment?.doctors?.email && user?.email 
       ? appointment.doctors.email === user.email 
@@ -43,7 +43,7 @@ const TelemedicinePage = () => {
   useEffect(() => {
     if (!id || !user) return;
     
-    // Chamada da RPC sem o maybeSingle para evitar o erro 400
+    // Chamada usando o cliente nativo do Supabase (agora sem erro 400)
     supabase
       .rpc('get_telemedicine_appointment', { p_appointment_id: id })
       .then(({ data, error: queryError }) => {
@@ -53,7 +53,6 @@ const TelemedicinePage = () => {
           return;
         }
 
-        // A RPC retorna um array, então pegamos o primeiro item
         const row = data && data.length > 0 ? data[0] : null;
 
         if (!row) {
@@ -88,7 +87,6 @@ const TelemedicinePage = () => {
       });
   }, [id, user]);
 
-  // Anexa as mídias locais e remotas aos elementos de vídeo
   useEffect(() => {
     if (localVideoRef.current && rtc.localStream) {
       localVideoRef.current.srcObject = rtc.localStream;
@@ -185,7 +183,6 @@ const TelemedicinePage = () => {
 
         <div className="grid lg:grid-cols-[1fr_320px] gap-5">
           <section className="relative aspect-video rounded-2xl overflow-hidden bg-[#102b3d] border border-white/10">
-            {/* Vídeo remoto */}
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -193,7 +190,6 @@ const TelemedicinePage = () => {
               className={`h-full w-full object-cover ${rtc.remoteStream ? 'block' : 'hidden'}`}
             />
 
-            {/* Placeholder */}
             {!rtc.remoteStream && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                 <div className="h-20 w-20 rounded-full bg-white/10 flex items-center justify-center">
@@ -206,7 +202,6 @@ const TelemedicinePage = () => {
               </div>
             )}
 
-            {/* PiP do vídeo local */}
             <div className="absolute bottom-4 right-4 w-40 sm:w-52 aspect-video rounded-xl overflow-hidden bg-black border border-white/20 shadow-lg">
               <video
                 ref={localVideoRef}
